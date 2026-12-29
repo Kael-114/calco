@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Calco</title>
+<meta name="description" content="Calca dibujos en papel mirando la hoja a través de la cámara.">
+<!-- La app solo puede hablar con su propio sitio: las imágenes no tienen por dónde salir. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#17191b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="iconos/icono-192.png">
+<link rel="apple-touch-icon" href="iconos/apple-180.png">
+<link rel="stylesheet" href="calco.css">
+</head>
+<body>
+<main class="tel" id="tel">
+
+  <!-- INICIO -->
+  <section class="pant" id="p-inicio" aria-labelledby="t-inicio">
+    <header class="barra">
+      <h1 id="t-inicio">Calco</h1>
+      <a class="btn plano" href="#ayuda"><svg><use href="#i-ayuda"/></svg>Ayuda</a>
+    </header>
+    <div class="scroll" id="lista"></div>
+    <div class="acciones">
+      <label class="btn fuerte"><svg><use href="#i-imagen"/></svg>Elegir imagen<input type="file" id="elegir" accept="image/*"></label>
+      <label class="btn"><svg><use href="#i-camara"/></svg>Tomar foto<input type="file" id="foto" accept="image/*" capture="environment"></label>
+    </div>
+  </section>
+
+  <!-- CALCAR -->
+  <section class="pant" id="p-calcar" aria-label="Calcar" hidden>
+    <div class="visor" id="visor">
+      <video id="video" playsinline muted autoplay disablepictureinpicture aria-label="Cámara en vivo"></video>
+      <canvas id="capa" role="img" aria-label="Imagen superpuesta"></canvas>
+    </div>
+
+    <p class="espera" id="espera" role="status">Abriendo la cámara…</p>
+    <div class="escudo" id="escudo" hidden></div>
+
+    <header class="barra sobre" id="arriba">
+      <a class="btn redondo" href="#inicio" aria-label="Volver a Inicio"><svg><use href="#i-atras"/></svg></a>
+      <p class="nombre" id="nombre"></p>
+      <button class="btn redondo" id="ocultar" aria-label="Ocultar controles"><svg><use href="#i-ojo"/></svg></button>
+    </header>
+
+    <div class="panel" id="panel">
+      <div class="sub" id="sub"></div>
+      <div class="herr">
+        <div class="tabs" role="group" aria-label="Herramientas">
+          <button data-t="opacidad"><svg><use href="#i-opac"/></svg>Opacidad</button>
+          <button data-t="posicion"><svg><use href="#i-voltear"/></svg>Voltear</button>
+        </div>
+        <button class="btn fuerte alto" id="bloquear"><svg><use href="#i-candado"/></svg>Bloquear y dibujar</button>
+      </div>
+    </div>
+
+    <button class="btn mostrar" id="mostrar" hidden><svg><use href="#i-ojo"/></svg>Mostrar controles</button>
+    <button class="soltar" id="soltar" hidden><i></i><svg><use href="#i-candado"/></svg><span>Mantén para desbloquear</span></button>
+  </section>
+
+  <!-- PERMISO NEGADO -->
+  <section class="pant" id="p-permiso" aria-labelledby="t-permiso" hidden>
+    <header class="barra"><a class="btn redondo" href="#inicio" aria-label="Volver a Inicio"><svg><use href="#i-atras"/></svg></a></header>
+    <div class="scroll texto">
+      <svg class="grande" aria-hidden="true"><use href="#i-camno"/></svg>
+      <h1 id="t-permiso"></h1>
+      <p id="x-permiso"></p>
+      <div class="texto" id="como">
+        <h2>Cómo activarla</h2>
+        <div class="seg" role="group" aria-label="Tu teléfono"><button data-so="android">Android</button><button data-so="iphone">iPhone</button></div>
+        <div class="texto" id="so-android">
+          <ol class="pasos"><li>Abre Calco en Chrome y toca el ícono a la izquierda de la dirección.</li><li>Entra en Permisos y activa Cámara.</li><li>Vuelve aquí y toca «Volver a intentar».</li></ol>
+          <p class="nota">Si Cámara no aparece o sigue bloqueada, revisa el permiso del propio Chrome: Ajustes del teléfono, Aplicaciones, Chrome, Permisos, Cámara. Si instalaste Calco, usa el mismo permiso que Chrome.</p>
+        </div>
+        <ol class="pasos" id="so-iphone"><li>Toca el botón de menú junto a la dirección, en Safari.</li><li>Entra en la configuración del sitio web.</li><li>En Cámara elige Permitir y vuelve aquí.</li></ol>
+      </div>
+    </div>
+    <div class="acciones"><button class="btn fuerte" id="reintentar">Volver a intentar</button></div>
+  </section>
+
+  <!-- AYUDA -->
+  <section class="pant" id="p-ayuda" aria-labelledby="t-ayuda" hidden>
+    <header class="barra"><a class="btn redondo" href="#inicio" aria-label="Volver a Inicio"><svg><use href="#i-atras"/></svg></a></header>
+    <div class="scroll texto">
+      <h1 id="t-ayuda">Cómo calcar un dibujo</h1>
+      <svg class="montaje" viewBox="0 0 350 250" role="img" aria-label="El teléfono apoyado sobre un vaso, con la cámara mirando la hoja y la mano dibujando debajo">
+        <rect width="350" height="250" rx="16" fill="#cfe3ea"/>
+        <path d="M0 206h350v28a16 16 0 0 1-16 16H16a16 16 0 0 1-16-16Z" fill="#8a6748"/>
+        <path d="M112 72 98 202h178L262 72Z" fill="#9bd7f0" opacity="0" />
+        <path d="M206 73 146 200h152Z" fill="#fff" opacity=".6"/>
+        <path d="M128 200h192l10 6H118Z" fill="#fbfaf6"/>
+        <path d="M46 72h72l-9 134H55Z" fill="#eef8fb"/><path d="M50.500 140h63L109 206H55Z" fill="#a9cfdc"/><path d="M46 72h72" stroke="#7fa9b7" stroke-width="3"/>
+        <rect x="34" y="58" width="196" height="14" rx="6" fill="#17191b"/><rect x="198" y="70" width="18" height="6" rx="2" fill="#17191b"/>
+        <path d="m222 199 4-9 44-58 9 7-46 57Z" fill="#2f6f8f"/><path d="m222 199 4-9 7 6Z" fill="#26282a"/>
+        <path d="M350 146c-28-4-48-4-66 2-14 4-28 14-34 22-3 5 2 10 8 7l16-9c-8 10-20 16-26 22-4 5 1 11 8 9 18-3 30-6 42-6 18 0 34 4 52 5Z" fill="#c98f6b"/>
+        <g font-size="14" font-weight="600" fill="#17191b"><text x="40" y="44">Teléfono sobre un vaso</text><text x="140" y="230" fill="#fff">Hoja bajo la cámara</text></g>
+      </svg>
+      <ol class="pasos">
+        <li><b>Apoya el teléfono en un vaso</b> de unos 12 a 15 cm, con la cámara trasera asomada hacia la hoja.</li>
+        <li><b>Fija la hoja</b> con un poco de cinta. Si se mueve, se pierde el calce.</li>
+        <li><b>Elige una imagen</b> y acomódala con los dedos: uno la mueve, dos la escalan y la giran.</li>
+        <li><b>Toca «Bloquear y dibujar».</b> Desde ahí la imagen ignora todos los toques.</li>
+        <li><b>Dibuja mirando la pantalla.</b> Empieza por los contornos grandes y deja los detalles para el final.</li>
+      </ol>
+      <h2>Si algo falla</h2>
+      <details><summary>La cámara no se abre</summary><p>Casi siempre es el permiso. <a href="#permiso">Mira cómo activarlo</a> en Android y en iPhone.</p></details>
+      <details><summary>Perdí el calce</summary><p>Mantén presionado para desbloquear, busca dos puntos fáciles de reconocer (los ojos, una esquina) y ajústalos con dos dedos. Luego vuelve a bloquear.</p></details>
+      <details><summary>No distingo la imagen de mi trazo</summary><p>Baja la opacidad mientras acomodas la imagen, y súbela si la hoja recibe mucha luz.</p></details>
+      <details><summary>La mano hace sombra</summary><p>Pon una lámpara del lado contrario a tu mano.</p></details>
+      <details><summary>Instalar Calco en el teléfono</summary><p>En Android: menú de Chrome y luego «Instalar app». En iPhone: botón Compartir de Safari y luego «Agregar a inicio». Después funciona sin conexión.</p></details>
+      <details><summary>La pantalla se apaga sola</summary><p>Calco la mantiene encendida mientras calcas. El ahorro de batería puede impedirlo: desactívalo o sube el tiempo de espera de la pantalla.</p></details>
+      <details><summary>Dónde quedan mis imágenes</summary><p>Solo en este teléfono. Si borras los datos del navegador, también se borran.</p></details>
+    </div>
+  </section>
+
+  <div class="aviso" id="aviso" role="status" hidden></div>
+</main>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-ayuda" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.500 9.500a2.500 2.500 0 1 1 3.600 2.300c-.8.4-1.100.9-1.100 1.700M12 16.600v.1"/></symbol>
+<symbol id="i-imagen" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.500" cy="9.500" r="1.500"/><path d="m4 18 5.500-5 3.500 3 3-2.500 4.500 4"/></symbol>
+<symbol id="i-camara" viewBox="0 0 24 24"><path d="M3 8.500A1.500 1.500 0 0 1 4.500 7H7l1.500-2.500h7L17 7h2.500A1.500 1.500 0 0 1 21 8.500v9a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 17.500Z"/><circle cx="12" cy="13" r="3.500"/></symbol>
+<symbol id="i-camno" viewBox="0 0 24 24"><path d="M9 4.500h6.500L17 7h2.500A1.500 1.500 0 0 1 21 8.500V17M18 19H4.500A1.500 1.500 0 0 1 3 17.500v-9A1.500 1.500 0 0 1 4.500 7H6M9.200 11a3.500 3.500 0 0 0 4.800 4.800M3 3l18 18"/></symbol>
+<symbol id="i-atras" viewBox="0 0 24 24"><path d="m14.500 5-7 7 7 7"/></symbol>
+<symbol id="i-ojo" viewBox="0 0 24 24"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12Z"/><circle cx="12" cy="12" r="2.800"/></symbol>
+<symbol id="i-opac" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 3.500v17a8.500 8.500 0 0 0 0-17Z" fill="currentColor"/></symbol>
+<symbol id="i-voltear" viewBox="0 0 24 24"><path d="M12 3v18M9 7v10H3.500ZM15 7v10h5.500Z"/></symbol>
+<symbol id="i-voltearv" viewBox="0 0 24 24"><path d="M3 12h18M7 9h10V3.500ZM7 15h10v5.500Z"/></symbol>
+<symbol id="i-girar" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.500-5.400M17 3v4h-4"/></symbol>
+<symbol id="i-centrar" viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><circle cx="12" cy="12" r="2"/></symbol>
+<symbol id="i-candado" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9.500" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+</defs></svg>
+<script src="calco.js"></script>
+</body>
+</html>
