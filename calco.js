@@ -23,7 +23,11 @@ const bd = {
 /* ---------- Dibujo actual ----------
    x, y y ancho se guardan como fracción de la altura del video en pantalla. Así el calce con el
    papel se mantiene aunque cambie el tamaño de la ventana (barra de Chrome, pantalla completa). */
-let act = null;       // { id, nombre, fecha, x, y, w, r, fh, fv, op, bloq }
+let act = null;
+const BASE = { x: null, y: 0, w: 0, r: 0, fh: false, fv: false, op: 50, bloq: false, lineas: false, inten: 50, color: '#111111', bn: false, sinFondo: false, contr: 50, cuadri: 0, cam: null };
+let lista = [];              // todos los dibujos, el más reciente primero
+const imagenes = new Map();  // id → { id, blob, mini }
+const original = document.createElement('canvas');
 let bloqueado = false, herr = 'opacidad', ruta = '';
 
 let tGuardar;
@@ -34,42 +38,82 @@ function guardar(ya) {
   if (ya) g(); else tGuardar = setTimeout(g, 300);
 }
 
-async function leerArchivo(archivo) {
-  const url = URL.createObjectURL(archivo);
+async function leerImagen(blob) {
+  const url = URL.createObjectURL(blob);
   try {
     const img = new Image(); img.src = url; await img.decode();
-    const k = Math.min(1, LADO_MAX / Math.max(img.naturalWidth, img.naturalHeight)), c = $('capa');
-    c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const k = Math.min(1, LADO_MAX / Math.max(img.naturalWidth, img.naturalHeight));
+    original.width = Math.max(1, Math.round(img.naturalWidth * k)); original.height = Math.max(1, Math.round(img.naturalHeight * k));
+    original.getContext('2d').drawImage(img, 0, 0, original.width, original.height);
   } finally { URL.revokeObjectURL(url); }
 }
+const aBlob = c => new Promise((ok, mal) => c.toBlob(b => b ? ok(b) : mal(), 'image/webp', .92));
 
 async function nuevaImagen(e) {
-  const f = e.target.files[0]; e.target.value = '';
+  const f = e.target.files[0], foto = e.target.id === 'foto'; e.target.value = '';
   if (!f) return;
-  try { await leerArchivo(f); }
+  try { await leerImagen(f); }
   catch { return aviso('No se pudo abrir esa imagen. Prueba con una JPG, PNG o WebP; algunos teléfonos guardan las fotos en HEIC.'); }
-  const foto = e.target.id === 'foto';
-  act = { id: Date.now().toString(36), nombre: foto ? 'Foto' : f.name.replace(/\.\w+$/, '').slice(0, 40) || 'Imagen', fecha: Date.now(), x: null, y: 0, w: 0, r: 0, fh: false, fv: false, op: 50, bloq: false };
+  const ahora = Date.now();
+  // Hereda el lente del último dibujo: el montaje suele ser el mismo.
+  const nuevo = act = { ...BASE, id: ahora.toString(36), nombre: foto ? 'Foto' : f.name.replace(/\.\w+$/, '').slice(0, 40) || 'Imagen', fecha: ahora, cam: lista[0]?.cam?.lente ? { lente: lista[0].cam.lente } : null };
+  lista.unshift(nuevo); mostrarImagen();
+  const mini = document.createElement('canvas'), k = Math.min(1, 480 / Math.min(original.width, original.height));
+  mini.width = original.width * k; mini.height = original.height * k; mini.getContext('2d').drawImage(original, 0, 0, mini.width, mini.height);
+  const blobs = Promise.all([aBlob(original), aBlob(mini)]);
   location.hash = 'calcar';
-  const mio = act;
   try {
-    const blob = await new Promise(ok => $('capa').toBlob(ok, 'image/webp', .92));
-    // Por ahora se guarda un solo dibujo: el último.
-    await bd.tx('readwrite', (d, i) => { d.clear(); i.clear(); d.put({ ...mio }); i.put({ id: mio.id, blob }); });
-    guardar(); navigator.storage?.persist?.();
-  } catch { aviso('No se pudo guardar la imagen. Puedes calcarla igual, pero no quedará para después.'); }
+    const [blob, m] = await blobs, im = { id: nuevo.id, blob, mini: m };
+    imagenes.set(nuevo.id, im);
+    await bd.tx('readwrite', (d, i) => { d.put({ ...nuevo }); i.put(im); });
+    navigator.storage?.persist?.();
+  } catch { aviso('No se pudo guardar la imagen; quizás falta espacio. Puedes calcarla igual, pero no quedará para después.'); }
 }
 $('elegir').onchange = $('foto').onchange = nuevaImagen;
 
 async function recuperar() {
   try {
-    const todos = await bd.tx('readonly', d => d.getAll()), u = todos.sort((a, b) => b.fecha - a.fecha)[0];
-    if (!u) return;
-    const i = await bd.tx('readonly', (_, im) => im.get(u.id));
-    if (!i) return;
-    await leerArchivo(i.blob); act = u;
+    const d = await bd.tx('readonly', d => d.getAll()), i = await bd.tx('readonly', (_, i) => i.getAll());
+    i.forEach(x => imagenes.set(x.id, x));
+    lista = d.filter(x => imagenes.has(x.id)).map(x => ({ ...BASE, ...x })).sort((a, b) => b.fecha - a.fecha);
+    if (location.hash === '#calcar' && lista[0]) await cargar(lista[0]); // el sistema cerró la app en pleno calco
   } catch { }
+}
+async function cargar(d) { await leerImagen(imagenes.get(d.id).blob); act = d; mostrarImagen(); }
+async function abrir(id) {
+  const d = lista.find(x => x.id === id);
+  if (d !== act) try { await cargar(d); } catch { return aviso('No se pudo abrir ese dibujo.'); }
+  d.fecha = Date.now(); lista = [d, ...lista.filter(x => x !== d)]; guardar();
+  location.hash = 'calcar';
+}
+
+/* ---------- Filtros ----------
+   El cálculo ocurre en filtros.js, en otro hilo. Va uno a la vez: si mueves el control
+   mientras calcula, al terminar se hace solo el último valor. */
+let obrero = null, ocupado = false, pendiente = false, enObrero = null;
+const conFiltro = () => act.lineas || act.bn || act.sinFondo || act.contr !== 50;
+function dibujar(fuente) {
+  const c = capa.getContext('2d'); c.clearRect(0, 0, capa.width, capa.height); c.drawImage(fuente, 0, 0);
+}
+function mostrarImagen() { capa.width = original.width; capa.height = original.height; pintar(); }
+function pintar() {
+  if (!conFiltro()) { pendiente = false; return dibujar(original); }
+  if (ocupado) { pendiente = true; return; }
+  if (!obrero) {
+    obrero = new Worker('filtros.js');
+    obrero.onmessage = ({ data }) => {
+      ocupado = false;
+      if (data.id === act?.id && conFiltro()) dibujar(data.mapa);
+      data.mapa.close(); if (pendiente && act) { pendiente = false; pintar(); }
+    };
+    obrero.onerror = () => { obrero.terminate(); obrero = enObrero = null; ocupado = pendiente = false; dibujar(original); aviso('No se pudo aplicar el filtro. Prueba con una imagen más pequeña.'); };
+  }
+  const { lineas, inten, color, bn, sinFondo, contr } = act, m = { id: act.id, o: { lineas, inten, color, bn, sinFondo, contr } }, pasa = [];
+  if (enObrero !== act.id) {
+    const d = original.getContext('2d').getImageData(0, 0, original.width, original.height).data.buffer;
+    m.imagen = { ancho: original.width, alto: original.height, datos: d }; pasa.push(d); enObrero = act.id;
+  }
+  ocupado = true; obrero.postMessage(m, pasa);
 }
 
 /* ---------- Posición de la imagen ---------- */
@@ -86,10 +130,15 @@ function centrar() {
 function ubicar() {
   if (!act || !visor.clientWidth) return;
   if (act.x === null) centrar();
+  cuadricula();
   const U = unidad();
   capa.style.width = act.w * U + 'px';
   capa.style.opacity = act.op / 100;
   capa.style.transform = `translate(-50%,-50%) translate(${act.x * U}px,${act.y * U}px) rotate(${act.r}deg) scale(${act.fh ? -1 : 1},${act.fv ? -1 : 1})`;
+}
+function cuadricula() { // cuadros iguales, anclados al centro como el resto
+  const g = $('cuadri'), n = act.cuadri, p = visor.clientWidth / n; g.hidden = !n;
+  if (n) { g.style.backgroundSize = `${p}px ${p}px`; g.style.backgroundPosition = `0 ${visor.clientHeight / 2 % p}px`; }
 }
 new ResizeObserver(ubicar).observe(visor);
 video.addEventListener('resize', ubicar);
@@ -125,26 +174,49 @@ function transformar(a, b) {
 }
 
 /* ---------- Controles ---------- */
-const op = (a, t, on, ic) => `<button class="op col" data-a="${a}" ${on === null ? '' : `aria-pressed="${on}"`}>${icono(ic)}${t}</button>`;
+const op = (a, t, on, ic) => `<button class="op ${ic ? 'col' : ''}" data-a="${a}" ${on === null ? '' : `aria-pressed="${on}"`}>${ic ? icono(ic) : ''}${t}</button>`;
+const desl = (k, t, v, txt = v + ' %') => `<label class="desl" style="--v:${v}%"><span><b>${t}</b><output>${txt}</output></span><span class="enc" aria-hidden="true"><b>${t}</b><output>${txt}</output></span><input type="range" min="0" max="100" value="${v}" data-k="${k}" aria-label="${t}" aria-valuetext="${txt}"></label>`;
+const GUIAS = [['#111111', 'negra'], ['#1277b0', 'azul'], ['#c8322b', 'roja']];
+const SUB = {
+  opacidad: () => desl('op', 'Opacidad', act.op),
+  posicion: () => `<div class="ops">${op('fh', 'Horizontal', act.fh, 'voltear')}${op('fv', 'Vertical', act.fv, 'voltearv')}${op('girar', 'Girar 90°', null, 'girar')}${op('centrar', 'Centrar', null, 'centrar')}</div>`,
+  filtros: () => `<div class="ops">${op('lineas', 'Solo líneas', act.lineas)}${act.lineas
+    ? GUIAS.map(([c, n]) => `<button class="op color" data-a="color" data-v="${c}" aria-label="Guía ${n}" aria-pressed="${act.color === c}"><i style="background:${c}"></i></button>`).join('')
+    : op('bn', 'Blanco y negro', act.bn) + op('sinFondo', 'Quitar fondo', act.sinFondo)}</div>${act.lineas ? desl('inten', 'Intensidad', act.inten) : desl('contr', 'Contraste', act.contr)}`,
+  cuadricula: () => `<div class="ops">${[[0, 'Sin'], [3, '3 columnas'], [4, '4 columnas'], [6, '6 columnas']].map(([n, t]) => `<button class="op" data-a="cuadri" data-v="${n}" aria-pressed="${act.cuadri === n}">${t}</button>`).join('')}</div>`,
+  camara: () => {
+    const b = (cam.linterna ? op('luz', 'Linterna', luz) : '') + (cam.lentes.length > 1 ? cam.lentes.map((l, i) => `<button class="op" data-a="lente" data-v="${l}" aria-pressed="${l === cam.actual}">Lente ${i + 1}</button>`).join('') : '') + (cam.pedirZoom ? op('zoom', 'Activar zoom', null) : '');
+    return (b && `<div class="ops">${b}</div>`) + (cam.zoom ? desl('zoom', 'Zoom', aPct(act.cam?.zoom ?? 1), veces(act.cam?.zoom ?? 1)) : '');
+  },
+};
 function subpanel() {
-  $('sub').innerHTML = herr === 'opacidad'
-    ? `<label class="desl" style="--v:${act.op}%"><span><b>Opacidad</b><output>${act.op} %</output></span><span class="enc" aria-hidden="true"><b>Opacidad</b><output>${act.op} %</output></span><input type="range" min="0" max="100" value="${act.op}" aria-label="Opacidad"></label>`
-    : `<div class="ops">${op('fh', 'Horizontal', act.fh, 'voltear')}${op('fv', 'Vertical', act.fv, 'voltearv')}${op('girar', 'Girar 90°', null, 'girar')}${op('centrar', 'Centrar', null, 'centrar')}</div>`;
+  $('t-camara').hidden = !(cam.linterna || cam.zoom || cam.pedirZoom || cam.lentes.length > 1);
+  if (herr === 'camara' && $('t-camara').hidden) herr = 'opacidad';
+  $('sub').innerHTML = SUB[herr]();
   document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === herr));
 }
 document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { herr = b.dataset.t; subpanel(); } });
 $('sub').addEventListener('input', e => {
-  const l = e.target.parentElement; act.op = +e.target.value;
-  l.style.setProperty('--v', act.op + '%'); l.querySelectorAll('output').forEach(o => o.textContent = act.op + ' %');
-  ubicar(); guardar();
+  const k = e.target.dataset.k, v = +e.target.value, l = e.target.parentElement; let txt = v + ' %';
+  if (k === 'zoom') { act.cam = { ...act.cam, lente: cam.actual, zoom: dePct(v) }; txt = veces(act.cam.zoom); ajustarPista(); }
+  else { act[k] = v; if (k === 'op') ubicar(); else pintar(); }
+  l.style.setProperty('--v', v + '%'); l.querySelectorAll('output').forEach(o => o.textContent = txt); e.target.setAttribute('aria-valuetext', txt);
+  guardar();
 });
 $('sub').addEventListener('click', e => {
-  const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
+  const b = e.target.closest('[data-a]'); if (!b) return;
+  const { a, v } = b.dataset;
   // Voltear es respecto de la pantalla: con la imagen girada, el giro también se refleja.
   if (a === 'fh' || a === 'fv') { act[a] = !act[a]; act.r = -act.r; }
   if (a === 'girar') act.r = (act.r + 90) % 360;
   if (a === 'centrar') centrar();
-  ubicar(); guardar(); subpanel(); $('sub').querySelector(`[data-a=${a}]`).focus({ preventScroll: true });
+  if (a === 'lineas' || a === 'bn' || a === 'sinFondo') { act[a] = !act[a]; pintar(); }
+  if (a === 'color') { act.color = v; pintar(); }
+  if (a === 'cuadri') act.cuadri = +v;
+  if (a === 'luz') { luz = !luz; ajustarPista(); }
+  if (a === 'lente' && v !== cam.actual) { luz = false; act.cam = { lente: v }; cam.actual = v; encenderCamara(); }
+  if (a === 'zoom') { recordarZoom('si'); encenderCamara(); }
+  ubicar(); guardar(); subpanel(); $('sub').querySelector(`[data-a="${a}"]${v ? `[data-v="${v}"]` : ''}`)?.focus({ preventScroll: true });
 });
 
 /* ---------- Bloqueo y ocultar ---------- */
@@ -177,7 +249,50 @@ for (const z of [visor, $('escudo'), $('soltar')]) z.addEventListener('touchstar
 $('p-calcar').addEventListener('contextmenu', e => e.preventDefault());
 
 /* ---------- Cámara ---------- */
-let flujo = null, pedido = 0;
+let flujo = null, pedido = 0, luz = false;
+let cam = { linterna: false, zoom: null, lentes: [], actual: '', pedirZoom: false }; // lo que ofrece esta cámara
+// Chrome puede exigir un permiso aparte para el zoom. Se pide solo si la persona lo activa.
+const permisoZoom = () => { try { return localStorage.getItem('zoom'); } catch { } };
+const recordarZoom = v => { try { localStorage.setItem('zoom', v); } catch { } };
+// El control de zoom avanza por proporción: cada tramo multiplica lo mismo.
+const dePct = p => cam.zoom.min * (cam.zoom.max / cam.zoom.min) ** (p / 100);
+const aPct = z => Math.round(entre(100 * Math.log(z / cam.zoom.min) / Math.log(cam.zoom.max / cam.zoom.min), 0, 100));
+const veces = z => z.toFixed(1).replace('.', ',') + '×';
+
+let ajustando = false, reajustar = false;
+async function ajustarPista() { // enfoque, zoom y linterna van juntos: cada pedido reemplaza al anterior
+  if (ajustando) { reajustar = true; return; }
+  const pista = flujo?.getVideoTracks()[0]; if (!pista) return;
+  const c = pista.getCapabilities?.() || {}, a = {};
+  if (c.focusMode?.includes('continuous')) a.focusMode = 'continuous';
+  if (cam.zoom && act?.cam?.zoom) a.zoom = entre(act.cam.zoom, cam.zoom.min, cam.zoom.max);
+  if (cam.linterna) a.torch = luz;
+  if (!Object.keys(a).length) return;
+  ajustando = true;
+  try { await pista.applyConstraints({ advanced: [a] }); } catch { }
+  ajustando = false; if (reajustar) { reajustar = false; ajustarPista(); }
+}
+async function revisarCamara(mio) { // qué controles permite el navegador
+  const pista = flujo.getVideoTracks()[0], c = pista.getCapabilities?.() || {};
+  let lentes = [];
+  try { lentes = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.deviceId && /back|rear|environment|trasera|posterior/i.test(d.label)).map(d => d.deviceId).slice(0, 4); } catch { }
+  if (mio !== pedido) return;
+  const zoom = c.zoom?.max > c.zoom?.min ? { min: c.zoom.min, max: Math.min(c.zoom.max, 8 * Math.max(1, c.zoom.min)) } : null;
+  const nueva = { linterna: !!c.torch, zoom, lentes, actual: pista.getSettings().deviceId || '', pedirZoom: !zoom && !permisoZoom() && !!navigator.mediaDevices.getSupportedConstraints().zoom };
+  const cambio = JSON.stringify(nueva) !== JSON.stringify(cam); cam = nueva; ajustarPista();
+  if (cambio && ruta === 'calcar') subpanel();
+}
+async function pedirCamara() {
+  const base = { width: { ideal: 1920 }, height: { ideal: 1080 } }, zoom = permisoZoom() === 'si', lente = act?.cam?.lente;
+  const pedir = v => navigator.mediaDevices.getUserMedia({ audio: false, video: { ...base, ...v } });
+  const trasera = { facingMode: { ideal: 'environment' } }, elegido = lente ? { deviceId: { exact: lente } } : trasera;
+  try { return await pedir(zoom ? { ...elegido, zoom: true } : elegido); }
+  catch (e) {
+    if (zoom) { recordarZoom('no'); try { return await pedir(elegido); } catch (e2) { if (!lente) throw e2; } }
+    else if (!lente || e.name === 'NotAllowedError') throw e;
+    act.cam = null; return pedir(trasera); // el lente guardado ya no existe
+  }
+}
 function apagarCamara() {
   pedido++; flujo?.getTracks().forEach(t => t.stop()); flujo = null; video.srcObject = null;
 }
@@ -186,15 +301,16 @@ async function encenderCamara() {
   $('espera').hidden = false;
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw new DOMException('', isSecureContext ? 'NotFoundError' : 'SecurityError');
-    const f = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    const f = await pedirCamara();
     if (mio !== pedido) return f.getTracks().forEach(t => t.stop()); // se salió de Calcar mientras abría
     flujo = f; video.srcObject = f;
     const pista = f.getVideoTracks()[0];
     // Si otra app toma la cámara o el sistema la corta, se vuelve a pedir.
     pista.onended = () => { if (mio === pedido && !document.hidden) encenderCamara(); };
-    if (pista.getCapabilities?.().focusMode?.includes('continuous')) pista.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => { });
     await video.play().catch(() => { });
     if (mio === pedido) { $('espera').hidden = true; ubicar(); }
+    // Las capacidades aparecen recién cuando la cámara ya transmite.
+    for (const ms of [0, 800]) setTimeout(() => { if (mio === pedido) revisarCamara(mio); }, ms);
   } catch (err) {
     if (mio === pedido) { fallo = err.name; location.replace('#permiso'); }
   }
@@ -234,20 +350,61 @@ document.addEventListener('visibilitychange', () => {
 addEventListener('pagehide', () => { if (ruta === 'calcar') guardar(true); });
 
 /* ---------- Inicio ---------- */
+const cuando = f => {
+  const d = new Date(f), dia = x => new Date(x).setHours(0, 0, 0, 0), n = Math.round((dia(Date.now()) - dia(f)) / 864e5), hora = d.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
+  if (n === 0) return 'Hoy, ' + hora;
+  if (n === 1) return 'Ayer, ' + hora;
+  return d.toLocaleDateString('es', { day: 'numeric', month: 'long', ...(d.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
+};
+let urls = [];
 function inicio() {
-  if (!act) {
-    $('lista').innerHTML = `<div class="vacio"><svg viewBox="0 0 350 200" stroke="none" aria-hidden="true"><rect x="70" y="14" width="150" height="176" fill="#f6f5f1" transform="rotate(-5 145 100)"/><g fill="none" stroke-width="5"><path d="M98 128c14-50 50-74 74-52 22 20-4 60-34 46-22-10-6-46 22-46" stroke="#9bd7f0"/><path d="M98 128c14-50 50-74 74-52 14 13 9 34-4 43" stroke="#3a3d40"/></g><path d="m168 119 7-14 84-72 14 16-84 72Z" fill="#2f6f8f"/><path d="m168 119 7-14 14 16Z" fill="#e2bd8c"/></svg><h2>Elige tu primera imagen</h2><p>La verás sobre la hoja, a través de la cámara, para repasarla con el lápiz. Tu dibujo quedará guardado aquí para retomarlo.</p></div>`;
+  urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
+  const L = $('lista');
+  if (!lista.length) {
+    L.innerHTML = `<div class="vacio"><svg viewBox="0 0 350 200" stroke="none" aria-hidden="true"><rect x="70" y="14" width="150" height="176" fill="#f6f5f1" transform="rotate(-5 145 100)"/><g fill="none" stroke-width="5"><path d="M98 128c14-50 50-74 74-52 22 20-4 60-34 46-22-10-6-46 22-46" stroke="#9bd7f0"/><path d="M98 128c14-50 50-74 74-52 14 13 9 34-4 43" stroke="#3a3d40"/></g><path d="m168 119 7-14 84-72 14 16-84 72Z" fill="#2f6f8f"/><path d="m168 119 7-14 14 16Z" fill="#e2bd8c"/></svg><h2>Elige tu primera imagen</h2><p>La verás sobre la hoja, a través de la cámara, para repasarla con el lápiz. Tus dibujos quedarán guardados aquí para retomarlos.</p></div>`;
     return;
   }
-  $('lista').innerHTML = '<a class="retomar" href="#calcar"><canvas></canvas><span class="pie"><span><b></b><span class="meta"></span></span><span class="ir">Retomar</span></span></a>';
-  const c = $('lista').querySelector('canvas'), k = Math.min(1, 900 / Math.max(capa.width, capa.height));
-  c.width = capa.width * k; c.height = capa.height * k; c.getContext('2d').drawImage(capa, 0, 0, c.width, c.height);
-  $('lista').querySelector('b').textContent = act.nombre;
-  $('lista').querySelector('.meta').textContent = new Date(act.fecha).toLocaleString('es', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  L.innerHTML = `<div class="retomar"></div>${lista.length > 1 ? `<h2>Recientes</h2><div class="rejilla">${'<div class="rec"></div>'.repeat(lista.length - 1)}</div>` : ''}`;
+  // Los nombres vienen de los archivos: se escriben como texto, nunca como HTML.
+  L.querySelectorAll('.retomar,.rec').forEach((caja, i) => {
+    const d = lista[i], im = imagenes.get(d.id);
+    caja.innerHTML = i ? '<a href="#calcar"><img alt=""><span class="t"><b></b><span class="meta"></span></span></a>' : '<a href="#calcar"><img alt=""><span class="pie"><span><b></b><span class="meta"></span></span><span class="ir">Retomar</span></span></a>';
+    caja.insertAdjacentHTML('beforeend', `<button class="mas">${icono('mas')}</button>`);
+    if (im) { const u = URL.createObjectURL(i && im.mini || im.blob); urls.push(u); caja.querySelector('img').src = u; }
+    caja.querySelector('b').textContent = d.nombre; caja.querySelector('.meta').textContent = cuando(d.fecha);
+    caja.querySelector('a').onclick = e => { e.preventDefault(); abrir(d.id); };
+    const m = caja.querySelector('.mas'); m.setAttribute('aria-label', 'Opciones de ' + d.nombre); m.onclick = () => opciones(d);
+  });
+}
+let volver = null;
+function opciones(d) {
+  volver = document.activeElement;
+  $('hojita').innerHTML = `<h2 id="t-hojita"></h2><button class="btn" id="borrar">${icono('borrar')}Borrar de recientes</button><button class="btn plano" id="cancelar">Cancelar</button>`;
+  $('t-hojita').textContent = d.nombre; $('hojita').hidden = $('velo').hidden = false;
+  $('cancelar').onclick = cerrar; $('borrar').onclick = () => { cerrar(); borrar(d); }; $('cancelar').focus();
+}
+function cerrar() { $('hojita').hidden = $('velo').hidden = true; if (volver?.isConnected) volver.focus({ preventScroll: true }); }
+$('velo').onclick = cerrar;
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('hojita').hidden) cerrar(); });
+function borrar(d) {
+  const im = imagenes.get(d.id);
+  clearTimeout(tGuardar); // que un guardado pendiente no lo reviva
+  if (act === d) act = null;
+  lista = lista.filter(x => x !== d); imagenes.delete(d.id); inicio();
+  bd.tx('readwrite', (s, i) => { s.delete(d.id); i.delete(d.id); }).catch(() => { });
+  aviso(`«${d.nombre}» se borró.`, 'Deshacer', () => {
+    lista = [...lista, d].sort((a, b) => b.fecha - a.fecha); if (im) imagenes.set(d.id, im);
+    bd.tx('readwrite', (s, i) => { s.put({ ...d }); if (im) i.put(im); }).catch(() => { });
+    if (ruta === 'inicio') inicio();
+  });
 }
 
 let tAviso;
-function aviso(t) { const a = $('aviso'); a.textContent = t; a.hidden = false; clearTimeout(tAviso); tAviso = setTimeout(() => a.hidden = true, 6000); }
+function aviso(t, boton, fn) {
+  const a = $('aviso'); a.textContent = ''; a.append(Object.assign(document.createElement('span'), { textContent: t }));
+  if (boton) { const b = document.createElement('button'); b.textContent = boton; b.onclick = () => { a.hidden = true; fn(); }; a.append(b); }
+  a.hidden = false; clearTimeout(tAviso); tAviso = setTimeout(() => a.hidden = true, 6000);
+}
 
 /* ---------- Navegación ---------- */
 function ir() {
@@ -259,8 +416,9 @@ function ir() {
   if (h === ruta) return;
   const antes = ruta; ruta = h;
   document.querySelectorAll('.pant').forEach(s => s.hidden = s.id !== 'p-' + h);
-  if (antes === 'calcar') { guardar(true); apagarCamara(); soltarPantalla(); if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); }
-  if (h !== 'permiso') $('aviso').hidden = true;
+  if (!$('hojita').hidden) cerrar();
+  if (antes === 'calcar') { guardar(true); luz = false; apagarCamara(); soltarPantalla(); if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); }
+  if (h !== 'permiso' || antes !== 'calcar') $('aviso').hidden = true;
   if (h === 'inicio') inicio();
   if (h === 'permiso') pantallaPermiso();
   if (h === 'calcar') {

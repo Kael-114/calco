@@ -32,11 +32,22 @@ svg{fill:none;stroke:currentColor;stroke-width:1.800;stroke-linecap:round;stroke
 
 /* Inicio */
 .retomar{display:block;position:relative;width:100%;text-align:left;text-decoration:none;color:#17191b;background:var(--papel);border-radius:16px;overflow:hidden}
-.retomar canvas{display:block;width:100%;height:min(420px,52dvh);object-fit:contain}
+.retomar img{display:block;width:100%;height:min(320px,38dvh);object-fit:contain}
 .retomar .pie{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;background:var(--sup);color:var(--tinta)}
 .retomar b{display:block;font-size:20px;line-height:1.2}
 .meta{color:var(--gris);font-size:15px}
 .retomar .ir{background:var(--azul);color:var(--sobreazul);font-weight:600;padding:11px 18px;border-radius:24px}
+.scroll>h2{margin:28px 0 12px}
+.rejilla{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 12px}
+.rec{position:relative}
+.rec a{display:block;color:inherit;text-decoration:none}
+.rec img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;background:var(--papel)}
+.rec .t{display:block;padding:8px 40px 0 2px;line-height:1.25}
+.rec .t b{display:block;font-weight:600}
+.rec button{position:absolute;right:-6px;bottom:-4px;width:48px;height:48px}
+.retomar a{display:block;color:inherit;text-decoration:none}
+.retomar .mas{position:absolute;right:8px;top:8px;width:48px;height:48px;border-radius:50%;background:var(--sup);color:var(--tinta);display:grid;place-items:center}
+.mas svg{width:22px;height:22px}
 .vacio{display:flex;flex-direction:column;justify-content:center;gap:12px;min-height:100%}
 .vacio svg{width:100%;height:auto;margin-bottom:12px}
 .vacio p{color:var(--gris)}
@@ -46,6 +57,7 @@ svg{fill:none;stroke:currentColor;stroke-width:1.800;stroke-linecap:round;stroke
 .visor{position:absolute;inset:0;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
 #capa{position:absolute;left:50%;top:50%;will-change:transform,opacity}
+.cuadri{position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(90deg,#1277b0cc 1px,#fff8 1px 2px,#0000 2px),linear-gradient(#1277b0cc 1px,#fff8 1px 2px,#0000 2px)}
 .escudo{position:absolute;inset:0}
 .espera{position:absolute;left:0;right:0;top:46%;text-align:center;color:var(--gris);pointer-events:none}
 .sobre{position:absolute;left:0;right:0;top:env(safe-area-inset-top)}
@@ -62,6 +74,8 @@ svg{fill:none;stroke:currentColor;stroke-width:1.800;stroke-linecap:round;stroke
 .op{flex:1;min-height:56px;padding:4px 6px;border-radius:14px;background:var(--sup2);font-size:15px;font-weight:600;line-height:1.150;display:flex;align-items:center;justify-content:center;gap:8px}
 .op.col{flex-direction:column;gap:3px;min-height:64px}
 .op[aria-pressed=true],.seg [aria-pressed=true]{background:var(--azul);color:var(--sobreazul)}
+.op.color{flex:.4}
+.op i{width:20px;height:20px;border-radius:50%;box-shadow:0 0 0 2px var(--tinta)}
 .nota{color:var(--gris);font-size:15px;line-height:1.350;padding:0 4px}
 .tabs{display:flex;justify-content:space-between;margin-bottom:10px}
 .tabs button{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;gap:3px;min-height:56px;padding:6px 2px;font-size:14px;line-height:1.200;color:var(--gris);border-radius:12px}
@@ -91,6 +105,8 @@ summary::after{content:"";width:9px;height:9px;flex:none;border:solid var(--gris
 details[open] summary::after{transform:rotate(225deg);margin-top:4px}
 details p{padding:0 16px 16px}
 
+.velo{position:absolute;inset:0;background:#000a}
+.hojita{position:absolute;left:0;right:0;bottom:0;background:var(--sup);border-radius:20px 20px 0 0;padding:20px 16px calc(18px + env(safe-area-inset-bottom));display:grid;gap:14px}
 .aviso{position:absolute;left:16px;right:16px;top:calc(78px + env(safe-area-inset-top));z-index:2;background:var(--papel);color:#17191b;border-radius:14px;padding:12px 16px;font-size:16px;line-height:1.350;display:flex;align-items:center;justify-content:space-between;gap:12px;box-shadow:0 6px 24px #0007}
 .aviso button{font-weight:700;min-height:44px;padding:0 8px;color:#1d5877}
 
